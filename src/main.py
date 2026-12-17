@@ -34,12 +34,32 @@ def select_modes(variant, selection):
     return [selection]
 
 
+def prepare_run_dir(run_dir, config, partitions, invalid, omitted):
+    from .splits import save_manifest
+
+    run_dir.mkdir(parents=True, exist_ok=False)
+    save_manifest(run_dir / "split_manifest.csv", partitions)
+    (run_dir / "excluded_tracks.json").write_text(
+        json.dumps({"unreadable": invalid, "omitted_by_partition": omitted}, indent=2),
+        encoding="utf-8")
+    (run_dir / "config.yaml").write_text(
+        yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
+
+
+def save_summary(run_dir, rows):
+    (run_dir / "summary.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
+    with (run_dir / "summary.csv").open("w", newline="", encoding="utf-8") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main():
     args = parse_args()
     import torch
     from torch.utils.data import DataLoader
     from .dataset import GTZANDataset, collate_tracks, validate_audio
-    from .splits import GENRES, discover_tracks, partition_tracks, save_manifest
+    from .splits import GENRES, discover_tracks, partition_tracks
     from .features import extract_split, build_features
     from .models import load_musicconrec
     from .train import set_seed, train_probe
@@ -97,19 +117,21 @@ def main():
                                    data["max_track_seconds"])
                 for name, rows in partitions.items()}
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    run_dir = results_root / "genre" / run_id
-    run_dir.mkdir(parents=True, exist_ok=False)
-    save_manifest(run_dir / "split_manifest.csv", partitions)
-    (run_dir / "excluded_tracks.json").write_text(
-        json.dumps({"unreadable": invalid, "omitted_by_partition": omitted}, indent=2),
-        encoding="utf-8")
-    (run_dir / "config.yaml").write_text(yaml.safe_dump(config, sort_keys=False),
-                                          encoding="utf-8")
+    # Both variants share the same run timestamp and track partition.
+    # Only a multi-variant invocation needs a cross-variant summary directory.
+    comparison_dir = None
+    if len(variants) > 1:
+        comparison_dir = results_root / "comparisons" / run_id
+        prepare_run_dir(comparison_dir, config, partitions, invalid, omitted)
     comparison = []
+    completed_dirs = []
     for variant in variants:
         run_config = copy.deepcopy(config)
         run_config["model"]["experiment_variant"] = variant
         modes = select_modes(variant, selection)
+        run_dir = results_root / variant / run_id
+        prepare_run_dir(run_dir, run_config, partitions, invalid, omitted)
+        variant_summary = []
         backbone, subfolder, revision = load_musicconrec(run_config, device)
         print(f"Model: {run_config['model']['model_id']} / {subfolder}")
         # Warn about an unexpected input sample rate if the remote config exposes it.
@@ -145,18 +167,22 @@ def main():
                 for name, (emb, labels) in parts.items()
             }
             metrics = train_probe(mode, splits, run_config, device,
-                                  run_dir / variant / mode, metadata)
-            comparison.append({k: metrics[k] for k in (
+                                  run_dir / mode, metadata)
+            row = {k: metrics[k] for k in (
                 "experiment_variant", "feature_mode", "input_dim", "best_epoch",
-                "best_valid_accuracy", "test_accuracy", "test_macro_f1", "test_weighted_f1", "test_loss")})
-            (run_dir / "summary.json").write_text(json.dumps(comparison, indent=2), encoding="utf-8")
-            with (run_dir / "summary.csv").open("w", newline="", encoding="utf-8") as f:
-                writer = csv.DictWriter(f, fieldnames=list(comparison[0]))
-                writer.writeheader()
-                writer.writerows(comparison)
+                "best_valid_accuracy", "test_accuracy", "test_macro_f1", "test_weighted_f1", "test_loss")}
+            variant_summary.append(row)
+            save_summary(run_dir, variant_summary)
+            comparison.append(row)
+            if comparison_dir is not None:
+                save_summary(comparison_dir, comparison)
         del parts
+        completed_dirs.append(run_dir)
 
-    print(f"All results: {run_dir}")
+    for run_dir in completed_dirs:
+        print(f"Results: {run_dir}")
+    if comparison_dir is not None:
+        print(f"Cross-variant comparison: {comparison_dir}")
 
 
 if __name__ == "__main__":

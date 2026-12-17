@@ -196,24 +196,41 @@ Sources:
 
 ## 6. Outputs
 
-Each invocation creates a unique timestamped folder:
+Results are separated by checkpoint variant. Each invocation uses a unique
+timestamp, and a multi-variant invocation shares that timestamp and partition
+across both folders:
 
 ```text
 training_results/
 ├── feature_cache/
-└── genre/
+├── without_chord_beat/
+│   └── <timestamp>/
+│       ├── config.yaml
+│       ├── split_manifest.csv
+│       ├── excluded_tracks.json
+│       ├── summary.csv
+│       ├── summary.json
+│       └── audio/
+├── with_chord_beat/
+│   └── <timestamp>/
+│       ├── config.yaml
+│       ├── split_manifest.csv
+│       ├── excluded_tracks.json
+│       ├── summary.csv
+│       ├── summary.json
+│       ├── audio/
+│       └── audio_projected/
+└── comparisons/            # Only when --variant both is used
     └── <timestamp>/
         ├── config.yaml
         ├── split_manifest.csv
         ├── excluded_tracks.json
         ├── summary.csv
-        ├── summary.json
-        ├── without_chord_beat/
-        │   └── audio/
-        └── with_chord_beat/
-            ├── audio/
-            └── audio_projected/
+        └── summary.json
 ```
+
+The feature cache is shared; the cache key already includes the selected
+checkpoint. Existing results in the old genre/ folder are not moved or deleted.
 
 Each probe's folder contains:
 
@@ -226,7 +243,8 @@ Each probe's folder contains:
 - `predictions.csv`: track identifiers, true/predicted genres and correctness
 - `probe_best.pt`: validation-selected probe state dictionary with metadata
 
-The summary CSV and JSON compare trained probes from the same run.
+Each variant's summary CSV and JSON list its completed probes. The comparisons/
+summary combines both checkpoint variants for a multi-variant run.
 
 Reload a saved classifier as follows:
 
