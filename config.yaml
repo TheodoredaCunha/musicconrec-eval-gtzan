@@ -2,7 +2,7 @@ seed: 42
 device: auto
 
 dataset:
-  root: dataset
+  root: dataset/GTZAN
   sample_rate: 24000          # Match MusicConRec's EnCodec 24 kHz input
   segment_seconds: 5.0
   max_track_seconds: 30.0
