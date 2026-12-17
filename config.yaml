@@ -1,0 +1,45 @@
+seed: 42
+device: auto
+
+dataset:
+  root: dataset
+  sample_rate: 24000          # Match MusicConRec's EnCodec 24 kHz input
+  segment_seconds: 5.0
+  max_track_seconds: 30.0
+  batch_size: 32              # Segments per MusicConRec forward pass
+  track_batch_size: 8
+  num_workers: 2
+  split_mode: stratified      # stratified, filtered, manifest
+  train_fraction: 0.70
+  valid_fraction: 0.15
+  test_fraction: 0.15
+  filtered_dir: dataset/splits # train_filtered.txt, valid_filtered.txt, test_filtered.txt
+  split_manifest: null        # CSV with track,split columns; relative to config.yaml
+  skip_unreadable: true       # Log and exclude unreadable WAV files
+
+model:
+  model_id: theodoredc/MusicConRec
+  revision: null              # Optional Hugging Face commit SHA
+  experiment_variant: without_chord_beat  # without_chord_beat, with_chord_beat, both
+  with_chord_beat_subfolder: with_chord_beat/stage2_best
+  without_chord_beat_subfolder: without_chord_beat/reconstruction_best
+  trust_remote_code: true
+  audio_embedding_key: audio_embedding
+  projected_embedding_key: projected_embedding
+  embedding_dim: 128
+  normalize_embeddings: false # L2 normalize each pooled component if enabled
+
+probe:
+  probe_inputs: audio         # audio, audio_projected, both
+  hidden_dim: 512
+  dropout: 0.2
+  learning_rate: 0.001
+  weight_decay: 0.0001
+  epochs: 20
+  batch_size: 32
+  num_classes: 10
+  label_offset: 0
+
+results:
+  root: training_results
+  cache_features: true
